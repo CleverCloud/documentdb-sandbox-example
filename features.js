@@ -47,6 +47,19 @@ export const features = [
     run: async ({ db }) => Object.keys((await db.command({ listCommands: 1 })).commands).sort(),
   },
   {
+    id: 'insertOne',
+    category: 'CRUD',
+    name: 'insertOne',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.insertOne/',
+    description: 'Insert one document and get its generated _id',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      const { insertedId } = await cities.insertOne({ name: 'Bordeaux', country: 'FR', population: 260000 });
+      return { insertedId, count: await cities.countDocuments() };
+    },
+  },
+  {
     id: 'insertMany',
     category: 'CRUD',
     name: 'insertMany',
@@ -59,6 +72,20 @@ export const features = [
     },
   },
   {
+    id: 'findOne',
+    category: 'CRUD',
+    name: 'findOne',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.findOne/',
+    description: 'Fetch a single document by field and by _id',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      const byName = await cities.findOne({ name: 'Lyon' });
+      const byId = await cities.findOne({ _id: byName._id }, { projection: { _id: 0, name: 1 } });
+      return { byName, byId };
+    },
+  },
+  {
     id: 'find',
     category: 'CRUD',
     name: 'find with filter, sort and projection',
@@ -68,6 +95,47 @@ export const features = [
     run: async ({ db }) => {
       const cities = await seedCities(db);
       return cities.find({ population: { $gt: 1000000 } }).sort({ population: -1 }).project({ _id: 0, name: 1, population: 1 }).toArray();
+    },
+  },
+  {
+    id: 'updateOne',
+    category: 'CRUD',
+    name: 'updateOne and upsert',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.updateOne/',
+    description: 'Update one document, then upsert a missing one',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      const update = await cities.updateOne({ name: 'Nantes' }, { $set: { river: 'Loire' } });
+      const upsert = await cities.updateOne({ name: 'Lille' }, { $setOnInsert: { country: 'FR', population: 230000 } }, { upsert: true });
+      return { modified: update.modifiedCount, upsertedId: upsert.upsertedId, count: await cities.countDocuments() };
+    },
+  },
+  {
+    id: 'replaceOne',
+    category: 'CRUD',
+    name: 'replaceOne',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.replaceOne/',
+    description: 'Replace a whole document, keeping its _id',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      await cities.replaceOne({ name: 'Berlin' }, { name: 'Berlin', country: 'DE', population: 3700000, capital: true });
+      return cities.findOne({ name: 'Berlin' }, { projection: { _id: 0 } });
+    },
+  },
+  {
+    id: 'deleteOne',
+    category: 'CRUD',
+    name: 'deleteOne and deleteMany',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.deleteMany/',
+    description: 'Delete one document, then every French city',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      const one = await cities.deleteOne({ name: 'Berlin' });
+      const many = await cities.deleteMany({ country: 'FR' });
+      return { deletedOne: one.deletedCount, deletedMany: many.deletedCount, remaining: await cities.countDocuments() };
     },
   },
   {
@@ -122,6 +190,40 @@ export const features = [
     run: async ({ db }) => {
       const cities = await seedCities(db);
       return { countries: await cities.distinct('country'), count: await cities.countDocuments({ country: 'FR' }) };
+    },
+  },
+  {
+    id: 'pipelineBasics',
+    category: 'Aggregation',
+    name: '$match, $project, $addFields, $sort, $limit',
+    doc: 'https://www.mongodb.com/docs/manual/reference/operator/aggregation-pipeline/',
+    description: 'The everyday pipeline stages on French cities',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      return cities
+        .aggregate([
+          { $match: { country: 'FR' } },
+          { $addFields: { millions: { $round: [{ $divide: ['$population', 1000000] }, 2] } } },
+          { $project: { _id: 0, name: 1, millions: 1 } },
+          { $sort: { millions: -1 } },
+          { $limit: 2 },
+        ])
+        .toArray();
+    },
+  },
+  {
+    id: 'unwind',
+    category: 'Aggregation',
+    name: '$unwind',
+    doc: 'https://www.mongodb.com/docs/manual/reference/operator/aggregation/unwind/',
+    description: 'One output document per array element',
+    known: 'supported',
+    run: async ({ db }) => {
+      const teams = db.collection('teams');
+      await teams.deleteMany({});
+      await teams.insertOne({ name: 'DBaaS', members: ['Ada', 'Linus', 'Grace'] });
+      return teams.aggregate([{ $unwind: '$members' }, { $project: { _id: 0, name: 1, member: '$members' } }]).toArray();
     },
   },
   {
@@ -232,6 +334,23 @@ export const features = [
     },
   },
   {
+    id: 'createIndex',
+    category: 'Indexes',
+    name: 'createIndex, listIndexes and dropIndex',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.collection.createIndex/',
+    description: 'The index lifecycle on one field',
+    known: 'supported',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      await cities.dropIndexes();
+      const name = await cities.createIndex({ population: -1 });
+      const before = (await cities.indexes()).map((index) => index.name);
+      await cities.dropIndex(name);
+      const after = (await cities.indexes()).map((index) => index.name);
+      return { created: name, before, after };
+    },
+  },
+  {
     id: 'indexes',
     category: 'Indexes',
     name: 'Unique, compound and partial indexes',
@@ -326,6 +445,22 @@ export const features = [
       await session.abortTransaction();
       await session.endSession();
       return { ghostCount: await cities.countDocuments({ name: 'Ghost' }) };
+    },
+  },
+  {
+    id: 'collectionLifecycle',
+    category: 'Collections',
+    name: 'createCollection, drop and listDatabases',
+    doc: 'https://www.mongodb.com/docs/manual/reference/method/db.createCollection/',
+    description: 'Create then drop a collection, list the databases you can see',
+    known: 'supported',
+    run: async ({ db, client }) => {
+      await db.collection('scratch').drop().catch(() => null);
+      await db.createCollection('scratch');
+      const created = (await db.listCollections({ name: 'scratch' }).toArray()).length === 1;
+      const dropped = await db.collection('scratch').drop();
+      const { databases } = await client.db('admin').command({ listDatabases: 1, nameOnly: true });
+      return { created, dropped, databases: databases.map((d) => d.name).filter((name) => name === db.databaseName) };
     },
   },
   {
