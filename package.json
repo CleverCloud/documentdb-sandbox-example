@@ -1,0 +1,19 @@
+{
+  "name": "sandbox-documentdb",
+  "version": "1.0.0",
+  "description": "Explore the MongoDB features of a Clever Cloud PostgreSQL add-on with the DocumentDB option: run a feature catalog live, see known incompatibilities, send free queries and reset your sandbox",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0",
+    "json5": "^2.2.3",
+    "mongodb": "^7.0.0"
+  }
+}

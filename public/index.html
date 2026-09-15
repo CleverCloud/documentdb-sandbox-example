@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocumentDB sandbox</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>DocumentDB sandbox</h1>
+      <p class="subtitle">Test MongoDB features live against a PostgreSQL add-on with the DocumentDB option on Clever Cloud</p>
+    </div>
+    <dl class="info">
+      <div><dt>Sandbox database</dt><dd id="database">…</dd></div>
+      <div><dt>Server</dt><dd id="server">…</dd></div>
+      <div><dt>Engine</dt><dd id="engine">…</dd></div>
+    </dl>
+    <div class="actions">
+      <button id="run-all" type="button">Run all features</button>
+      <button id="reset-env" type="button" class="danger">Reset my environment</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Feature catalog</h2>
+        <p class="legend">
+          <span class="chip supported">supported</span>
+          <span class="chip partial">partial</span>
+          <span class="chip unsupported">unsupported</span>
+          <span class="chip untested">not run yet</span>
+          <span class="summary" id="summary"></span>
+        </p>
+      </div>
+      <div id="catalog"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Free queries</h2>
+        <p class="legend">mongosh-like statements run in your sandbox database</p>
+      </div>
+      <form id="query-form">
+        <textarea id="statement" rows="3" spellcheck="false" placeholder="db.cities.find({ population: { $gt: 100000 } }).sort({ population: -1 }).limit(3)"></textarea>
+        <div class="query-actions">
+          <div class="examples">
+            <button type="button" class="example">db.getCollectionNames()</button>
+            <button type="button" class="example">db.cities.find({ country: 'FR' }).project({ _id: 0, name: 1 })</button>
+            <button type="button" class="example">db.cities.aggregate([{ $group: { _id: '$country', total: { $sum: '$population' } } }])</button>
+            <button type="button" class="example">db.cities.insertOne({ name: 'Bordeaux', country: 'FR', population: 260000 })</button>
+            <button type="button" class="example">db.runCommand({ listCommands: 1 })</button>
+            <button type="button" class="example">db.cities.watch()</button>
+          </div>
+          <button type="submit">Run <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button>
+        </div>
+      </form>
+      <div id="query-output" class="output" hidden></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Your sandbox is a private database named after a cookie. Reset drops it; stale sandboxes are dropped after 24 hours. Features run real commands through the official <code>mongodb</code> driver.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
