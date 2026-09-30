@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express from 'express';
 import { GridFSBucket, MongoClient } from 'mongodb';
+import * as cluster from './cluster.js';
 import { categories, features, runFeature } from './features.js';
 import { runStatement, serialize } from './query.js';
 
@@ -13,6 +14,7 @@ if (!uri) {
 // The DocumentDB endpoint only accepts TLS connections and ships a self-signed certificate
 const client = new MongoClient(uri, { tls: true, tlsAllowInvalidCertificates: true });
 await client.connect();
+await cluster.init();
 
 const SANDBOX_COOKIE = 'sandbox';
 const SANDBOX_PREFIX = 'sandbox_';
@@ -33,7 +35,8 @@ app.use(async (req, res, next) => {
   }
   req.sandbox = sandbox;
   req.db = client.db(SANDBOX_PREFIX + sandbox);
-  if (req.path.startsWith('/api/')) {
+  // The cluster view polls every second: it must not touch the database itself
+  if (req.path.startsWith('/api/') && req.path !== '/api/cluster') {
     await registry.updateOne({ _id: sandbox }, { $set: { lastUsed: new Date() } }, { upsert: true });
   }
   next();
@@ -65,19 +68,29 @@ app.get('/api/features', (req, res) => {
 app.post('/api/features/:id/run', async (req, res) => {
   const feature = features.find((f) => f.id === req.params.id);
   if (!feature) return json(res, { error: 'unknown feature' }, 404);
-  json(res, await runFeature(feature, context(req)));
+  const { value, routed } = await cluster.traced(() => runFeature(feature, context(req)));
+  json(res, { ...value, routed });
+});
+
+// Leader/follower view, only when the gateway runs behind pgpool (CLUSTER_PGPOOL_URL)
+app.get('/api/cluster', async (req, res) => {
+  if (!cluster.enabled) return json(res, { enabled: false });
+  json(res, await cluster.snapshot(Number(req.query.since ?? 0)));
 });
 
 app.post('/api/query', async (req, res) => {
   const statement = String(req.body?.statement ?? '');
   if (!statement.trim()) return json(res, { error: 'statement is required' }, 400);
-  const started = performance.now();
-  try {
-    const result = await runStatement(req.db, statement);
-    json(res, { ok: true, durationMs: Math.round(performance.now() - started), result });
-  } catch (error) {
-    json(res, { ok: false, durationMs: Math.round(performance.now() - started), error: error.message, code: error.codeName ?? error.code });
-  }
+  const { value, routed } = await cluster.traced(async () => {
+    const started = performance.now();
+    try {
+      const result = await runStatement(req.db, statement);
+      return { ok: true, durationMs: Math.round(performance.now() - started), result };
+    } catch (error) {
+      return { ok: false, durationMs: Math.round(performance.now() - started), error: error.message, code: error.codeName ?? error.code };
+    }
+  });
+  json(res, { ...value, routed });
 });
 
 // Reset drops the visitor's database only

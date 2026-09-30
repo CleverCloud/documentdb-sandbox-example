@@ -3,6 +3,7 @@ const summary = document.getElementById('summary');
 const queryForm = document.getElementById('query-form');
 const statementInput = document.getElementById('statement');
 const queryOutput = document.getElementById('query-output');
+const queryRouting = document.getElementById('query-routing');
 const runAllButton = document.getElementById('run-all');
 const resetButton = document.getElementById('reset-env');
 
@@ -48,6 +49,7 @@ const runFeature = async (id) => {
     meta.className = 'meta';
     meta.textContent = `${outcome.durationMs} ms`;
     result.replaceChildren(pre, meta);
+    if (outcome.routed) result.append(renderRouted(outcome.routed));
   } catch (error) {
     status.live[id] = 'unsupported';
     setChip(id, 'unsupported');
@@ -56,6 +58,138 @@ const runFeature = async (id) => {
     button.disabled = false;
     updateSummary();
   }
+};
+
+// Leader/follower view, shown only when the server runs behind pgpool
+const clusterPanel = document.getElementById('cluster');
+const clusterNodes = document.getElementById('cluster-nodes');
+const clusterFeed = document.getElementById('cluster-feed');
+const showSystem = document.getElementById('show-system');
+const cluster = { since: 0, roles: {}, served: {} };
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+const nodeClass = (id) => (cluster.roles[id] === 'primary' ? 'leader' : 'follower');
+const nodeLabel = (id) => (cluster.roles[id] === 'primary' ? 'leader' : cluster.roles[id] === 'standby' ? 'follower' : `node ${id}`);
+
+const renderRouted = (routed) => {
+  const line = document.createElement('div');
+  line.className = 'routed';
+  if (!routed?.length) {
+    line.textContent = 'no statement routed';
+    return line;
+  }
+  const counts = new Map();
+  for (const { node, op } of routed) counts.set(`${node}|${op}`, (counts.get(`${node}|${op}`) ?? 0) + 1);
+  for (const [key, count] of counts) {
+    const [node, op] = key.split('|');
+    const chip = document.createElement('span');
+    chip.className = nodeClass(node);
+    chip.textContent = `${nodeLabel(node)}: ${op}${count > 1 ? ` ×${count}` : ''}`;
+    line.append(chip);
+  }
+  return line;
+};
+
+const renderNodes = (nodes) => {
+  clusterNodes.replaceChildren(...nodes.map((node) => {
+    cluster.roles[node.id] = node.role;
+    const card = document.createElement('div');
+    card.className = `node ${node.status === 'up' ? '' : 'down'}`;
+    card.id = `node-${node.id}`;
+    const head = document.createElement('div');
+    head.className = 'head';
+    const title = document.createElement('strong');
+    title.textContent = node.role === 'primary' ? 'Leader' : node.role === 'standby' ? 'Follower' : node.role;
+    const badge = document.createElement('span');
+    badge.className = `badge ${node.status === 'up' ? 'up' : 'down'}`;
+    badge.textContent = node.status;
+    head.append(title, badge);
+    const host = document.createElement('div');
+    host.className = 'host';
+    host.textContent = `${node.role} · ${node.host}:${node.port}`;
+    const stats = document.createElement('div');
+    stats.className = 'stats';
+    const stat = (label, value) => {
+      const item = document.createElement('span');
+      const strong = document.createElement('b');
+      strong.textContent = value;
+      item.append(`${label} `, strong);
+      return item;
+    };
+    stats.append(stat('served', cluster.served[node.id] ?? 0), stat('read weight', node.weight));
+    if (node.role === 'standby') {
+      stats.append(stat('replication', [node.replicationState, node.syncState].filter(Boolean).join(' / ') || '?'));
+      stats.append(stat('delay', node.replicationDelay ?? '?'));
+    }
+    card.append(head, host, stats);
+    return card;
+  }));
+};
+
+const animateRoute = (event) => {
+  const path = document.getElementById(`link-${event.node}`);
+  if (path) {
+    const dot = document.createElementNS(SVG_NS, 'circle');
+    dot.setAttribute('r', '3');
+    dot.setAttribute('class', nodeClass(event.node));
+    const motion = document.createElementNS(SVG_NS, 'animateMotion');
+    motion.setAttribute('dur', '0.6s');
+    motion.setAttribute('fill', 'freeze');
+    const mpath = document.createElementNS(SVG_NS, 'mpath');
+    mpath.setAttribute('href', `#${path.id}`);
+    motion.append(mpath);
+    dot.append(motion);
+    path.parentNode.append(dot);
+    motion.beginElement();
+    setTimeout(() => dot.remove(), 700);
+  }
+  const card = document.getElementById(`node-${event.node}`);
+  if (card) {
+    card.classList.add(`flash-${nodeClass(event.node)}`);
+    setTimeout(() => card.classList.remove(`flash-${nodeClass(event.node)}`), 400);
+  }
+};
+
+const addToFeed = (event) => {
+  const item = document.createElement('li');
+  if (event.system) item.className = 'system';
+  const time = document.createElement('span');
+  time.className = 'time';
+  time.textContent = new Date(event.at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 });
+  const route = document.createElement('span');
+  route.className = `route ${nodeClass(event.node)}`;
+  route.textContent = `→ ${nodeLabel(event.node)}`;
+  const op = document.createElement('span');
+  op.textContent = event.op;
+  const app = document.createElement('span');
+  app.className = 'app';
+  app.textContent = event.application.replace(/^DocumentDBGateway-/, '');
+  item.append(time, route, op, app);
+  clusterFeed.prepend(item);
+  while (clusterFeed.children.length > 60) clusterFeed.lastChild.remove();
+};
+
+const refreshCluster = async () => {
+  const state = await api(`/api/cluster?since=${cluster.since}`);
+  if (!state.enabled) return false;
+  clusterPanel.hidden = false;
+  const visible = state.events.filter((e) => showSystem.checked || !e.system);
+  for (const event of visible) cluster.served[event.node] = (cluster.served[event.node] ?? 0) + 1;
+  renderNodes(state.nodes);
+  // A burst (run all) would flood the drawing: animate the latest ones only
+  visible.slice(-12).forEach((event, i) => setTimeout(() => animateRoute(event), i * 60));
+  for (const event of visible.slice(-60)) addToFeed(event);
+  cluster.since = state.seq;
+  return true;
+};
+
+const pollCluster = async () => {
+  try {
+    if (!(await refreshCluster())) return;
+  } catch (error) {
+    console.warn('cluster view', error.message);
+  }
+  setTimeout(pollCluster, 1000);
 };
 
 const renderCatalog = ({ categories, features }) => {
@@ -160,6 +294,7 @@ const runQuery = async () => {
   queryOutput.textContent = outcome.ok
     ? `${pretty(outcome.result)}\n\n// ${outcome.durationMs} ms`
     : `${outcome.code ? `[${outcome.code}] ` : ''}${outcome.error}\n\n// ${outcome.durationMs} ms`;
+  queryRouting.replaceChildren(...(outcome.routed ? [renderRouted(outcome.routed)] : []));
 };
 
 queryForm.addEventListener('submit', (event) => { event.preventDefault(); runQuery(); });
@@ -170,3 +305,4 @@ for (const example of document.querySelectorAll('.example')) {
 
 api('/api/features').then(renderCatalog);
 refreshInfo();
+pollCluster();

@@ -24,6 +24,35 @@
   </header>
 
   <main>
+    <section class="panel" id="cluster" hidden>
+      <div class="panel-head">
+        <h2>Cluster routing</h2>
+        <p class="legend">
+          <span class="dot leader"></span> served by the leader
+          <span class="dot follower"></span> served by the follower
+          <label class="toggle"><input type="checkbox" id="show-system"> gateway system queries</label>
+        </p>
+      </div>
+      <div class="topology">
+        <div class="box client">
+          <strong>Application</strong>
+          <span>Node.js · mongodb driver</span>
+          <span>DocumentDB gateway</span>
+        </div>
+        <div class="box router">
+          <strong>pgpool-II</strong>
+          <span>writes → leader</span>
+          <span>reads → follower</span>
+        </div>
+        <svg class="links" viewBox="0 0 100 160" preserveAspectRatio="none" aria-hidden="true">
+          <path id="link-0" d="M0,80 C50,80 50,40 100,40" />
+          <path id="link-1" d="M0,80 C50,80 50,120 100,120" />
+        </svg>
+        <div class="nodes" id="cluster-nodes"></div>
+      </div>
+      <ol class="feed" id="cluster-feed"></ol>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <h2>Feature catalog</h2>
@@ -58,6 +87,7 @@
         </div>
       </form>
       <div id="query-output" class="output" hidden></div>
+      <div id="query-routing"></div>
     </section>
   </main>
 

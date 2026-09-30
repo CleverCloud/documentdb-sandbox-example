@@ -52,6 +52,17 @@ db.cities.watch()
 
 Collection methods: `aggregate`, `bulkWrite`, `countDocuments`, `createIndex`, `createIndexes`, `deleteMany`, `deleteOne`, `distinct`, `drop`, `dropIndex`, `dropIndexes`, `estimatedDocumentCount`, `find`, `findOne`, `findOneAndDelete`, `findOneAndReplace`, `findOneAndUpdate`, `indexes`, `insertMany`, `insertOne`, `rename`, `replaceOne`, `updateMany`, `updateOne`, `watch`. Cursor methods: `sort`, `limit`, `skip`, `project`.
 
+## Cluster view (pgpool-II)
+
+When the gateway reaches PostgreSQL through pgpool-II (a leader and followers, reads load balanced), the page shows a **Cluster routing** panel: the nodes seen by pgpool with their role, status and replication state, an animated feed of every statement pgpool routed with the node that served it, and, under each feature run or free query, the list of statements it caused on each node.
+
+The panel appears only when these variables are set, so the sandbox behaves as before on an add-on:
+
+- `CLUSTER_PGPOOL_URL`: a PostgreSQL URL to pgpool, used for `SHOW pool_nodes` (e.g. `postgres://postgres@127.0.0.1:9999/postgres`)
+- `CLUSTER_PGPOOL_LOG`: optional, path of the pgpool log with `log_per_node_statement = on`, tailed for the routing feed
+
+Statements are attributed to a feature by time window: with several visitors at once, their statements can mix.
+
 ## Connection details
 
 The DocumentDB endpoint only accepts TLS connections and presents a certificate signed by Clever Cloud for the add-on host. The server therefore connects with `tls: true` and `tlsAllowInvalidCertificates: true`, the equivalent of `?tls=true&tlsAllowInvalidCertificates=true` at the end of the connection string.
