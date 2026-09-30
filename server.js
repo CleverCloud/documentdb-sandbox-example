@@ -74,7 +74,6 @@ app.post('/api/features/:id/run', async (req, res) => {
 
 // Leader/follower view, only when the gateway runs behind pgpool (CLUSTER_PGPOOL_URL)
 app.get('/api/cluster', async (req, res) => {
-  if (!cluster.enabled) return json(res, { enabled: false });
   json(res, await cluster.snapshot(Number(req.query.since ?? 0)));
 });
 

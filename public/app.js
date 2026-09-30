@@ -171,8 +171,8 @@ const addToFeed = (event) => {
 
 const refreshCluster = async () => {
   const state = await api(`/api/cluster?since=${cluster.since}`);
+  clusterPanel.hidden = !state.enabled;
   if (!state.enabled) return false;
-  clusterPanel.hidden = false;
   const visible = state.events.filter((e) => showSystem.checked || !e.system);
   for (const event of visible) cluster.served[event.node] = (cluster.served[event.node] ?? 0) + 1;
   renderNodes(state.nodes);
@@ -183,13 +183,15 @@ const refreshCluster = async () => {
   return true;
 };
 
+// Without a replica the panel stays hidden, and shows up if one is added later
 const pollCluster = async () => {
+  let active = false;
   try {
-    if (!(await refreshCluster())) return;
+    active = await refreshCluster();
   } catch (error) {
     console.warn('cluster view', error.message);
   }
-  setTimeout(pollCluster, 1000);
+  setTimeout(pollCluster, active ? 1000 : 15000);
 };
 
 const renderCatalog = ({ categories, features }) => {

@@ -56,7 +56,7 @@ Collection methods: `aggregate`, `bulkWrite`, `countDocuments`, `createIndex`, `
 
 When the gateway reaches PostgreSQL through pgpool-II (a leader and followers, reads load balanced), the page shows a **Cluster routing** panel: the nodes seen by pgpool with their role, status and replication state, an animated feed of every statement pgpool routed with the node that served it, and, under each feature run or free query, the list of statements it caused on each node.
 
-The panel appears only when these variables are set, so the sandbox behaves as before on an add-on:
+The panel appears only when these variables are set and pgpool has a replica (more than one backend), so the sandbox behaves as before on an add-on or on a single node:
 
 - `CLUSTER_PGPOOL_URL`: a PostgreSQL URL to pgpool, used for `SHOW pool_nodes` (e.g. `postgres://postgres@127.0.0.1:9999/postgres`)
 - `CLUSTER_PGPOOL_LOG`: optional, path of the pgpool log with `log_per_node_statement = on`, tailed for the routing feed

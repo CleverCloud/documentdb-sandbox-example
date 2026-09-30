@@ -1,16 +1,18 @@
 // Optional cluster view for a gateway running behind pgpool-II (leader/follower routing).
-// Enabled when CLUSTER_PGPOOL_URL is set; routing events come from the pgpool log
-// (log_per_node_statement = on) given by CLUSTER_PGPOOL_LOG.
+// Configured by CLUSTER_PGPOOL_URL, and shown only while pgpool has a replica (more than
+// one backend); routing events come from the pgpool log (log_per_node_statement = on)
+// given by CLUSTER_PGPOOL_LOG.
 import fs from 'node:fs';
 
 const pgpoolUrl = process.env.CLUSTER_PGPOOL_URL;
 const logPath = process.env.CLUSTER_PGPOOL_LOG;
-export const enabled = Boolean(pgpoolUrl);
+const configured = Boolean(pgpoolUrl);
 
 const MAX_EVENTS = 1000;
 const events = [];
 let seq = 0;
 let pool;
+let replicated = false;
 
 // [pgpool] 2026-09-30 14:35:23.998: DocumentDBGateway-Data pid 83: LOG:  DB node id: 0 backend pid: 91 statement: Execute: SELECT …
 const LINE = /^\[pgpool\] (\S+ \S+): (\S*) pid \d+: LOG: +DB node id: (\d+) backend pid: \d+ statement: (.*)$/;
@@ -67,7 +69,7 @@ const tailLog = () => {
 };
 
 export const init = async () => {
-  if (!enabled) return;
+  if (!configured) return;
   const { default: pg } = await import('pg');
   pool = new pg.Pool({ connectionString: pgpoolUrl, max: 2, application_name: 'sandbox-cluster-view' });
   if (logPath) tailLog();
@@ -90,18 +92,32 @@ const nodes = async () => {
   }));
 };
 
-export const snapshot = async (since = 0) => ({
-  enabled: true,
-  routing: Boolean(logPath),
-  nodes: await nodes(),
-  seq,
-  events: events.filter((e) => e.seq > since),
-});
+// Without a replica (or when pgpool does not answer) there is no routing to show
+export const snapshot = async (since = 0) => {
+  if (!configured) return { enabled: false };
+  let current;
+  try {
+    current = await nodes();
+  } catch (error) {
+    console.error('cluster view: pgpool unreachable', error.message);
+    replicated = false;
+    return { enabled: false };
+  }
+  replicated = current.length > 1;
+  if (!replicated) return { enabled: false };
+  return {
+    enabled: true,
+    routing: Boolean(logPath),
+    nodes: current,
+    seq,
+    events: events.filter((e) => e.seq > since),
+  };
+};
 
 // Runs fn and returns the statements pgpool routed while it ran. The attribution is
 // by time window: with several visitors at once, their statements can mix.
 export const traced = async (fn) => {
-  if (!enabled || !logPath) return { value: await fn() };
+  if (!replicated || !logPath) return { value: await fn() };
   const start = Date.now();
   const value = await fn();
   const end = Date.now();
