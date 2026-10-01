@@ -59,7 +59,17 @@ When the gateway reaches PostgreSQL through pgpool-II (a leader and followers, r
 The panel appears only when these variables are set and pgpool has a replica (more than one backend), so the sandbox behaves as before on an add-on or on a single node:
 
 - `CLUSTER_PGPOOL_URL`: a PostgreSQL URL to pgpool, used for `SHOW pool_nodes` (e.g. `postgres://postgres@127.0.0.1:9999/postgres`)
-- `CLUSTER_PGPOOL_LOG`: optional, path of the pgpool log with `log_per_node_statement = on`, tailed for the routing feed
+- `CLUSTER_PGPOOL_LOG`: optional, path of the pgpool log with `log_per_node_statement = on`, tailed for the routing feed. It can also be an `http(s)://` URL streaming that log, with credentials in the URL sent as Basic auth
+
+With the gateway deployed as a separate application (`documentdb-gateway-pgpool` image with `DOCUMENTDB_CLUSTER_VIEW=true`), reach it through the network group:
+
+```
+DOCUMENTDB_ADDON_URI=mongodb://<user>:<password>@<gateway-host>:27017/?tls=true&tlsAllowInvalidCertificates=true&directConnection=true
+CLUSTER_PGPOOL_URL=postgres://<user>:<password>@<gateway-host>:9999/<database>
+CLUSTER_PGPOOL_LOG=http://<user>:<password>@<gateway-host>:9990/cgi-bin/routing
+```
+
+Statements are timestamped by pgpool and compared with the sandbox clock, so both applications need synchronised clocks in the same time zone.
 
 Statements are attributed to a feature by time window: with several visitors at once, their statements can mix.
 
