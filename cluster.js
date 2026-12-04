@@ -1,8 +1,10 @@
 // Optional cluster view for a gateway running behind pgpool-II (leader/follower routing).
 // Configured by CLUSTER_PGPOOL_URL, and shown only while pgpool has a replica (more than
 // one backend); routing events come from the pgpool log (log_per_node_statement = on)
-// given by CLUSTER_PGPOOL_LOG.
+// given by CLUSTER_PGPOOL_LOG: a file path, or tcp://host:port when pgpool runs in
+// another container that streams its log lines over TCP.
 import fs from 'node:fs';
+import net from 'node:net';
 
 const pgpoolUrl = process.env.CLUSTER_PGPOOL_URL;
 const logPath = process.env.CLUSTER_PGPOOL_LOG;
@@ -41,6 +43,32 @@ const parse = (line) => {
   };
 };
 
+const record = (line) => {
+  const event = parse(line);
+  if (!event) return;
+  events.push({ seq: ++seq, ...event });
+  if (events.length > MAX_EVENTS) events.shift();
+};
+
+// Lines sent by a TCP log stream (for example socat + tail -F), reconnecting when it drops
+const streamLog = (url) => {
+  const { hostname, port } = new URL(url);
+  const connect = () => {
+    let partial = '';
+    const socket = net.connect({ host: hostname, port: Number(port) });
+    socket.setEncoding('utf8');
+    socket.setKeepAlive(true, 30_000);
+    socket.on('data', (chunk) => {
+      const lines = (partial + chunk).split('\n');
+      partial = lines.pop();
+      lines.forEach(record);
+    });
+    socket.on('error', (error) => console.error('cluster view: log stream', error.message));
+    socket.on('close', () => setTimeout(connect, 2000));
+  };
+  connect();
+};
+
 const tailLog = () => {
   let offset = 0;
   let partial = '';
@@ -54,12 +82,7 @@ const tailLog = () => {
       stream.on('data', (chunk) => {
         const lines = (partial + chunk).split('\n');
         partial = lines.pop();
-        for (const line of lines) {
-          const event = parse(line);
-          if (!event) continue;
-          events.push({ seq: ++seq, ...event });
-          if (events.length > MAX_EVENTS) events.shift();
-        }
+        lines.forEach(record);
       });
     });
   };
@@ -72,7 +95,8 @@ export const init = async () => {
   if (!configured) return;
   const { default: pg } = await import('pg');
   pool = new pg.Pool({ connectionString: pgpoolUrl, max: 2, application_name: 'sandbox-cluster-view' });
-  if (logPath) tailLog();
+  if (logPath?.startsWith('tcp://')) streamLog(logPath);
+  else if (logPath) tailLog();
 };
 
 const nodes = async () => {

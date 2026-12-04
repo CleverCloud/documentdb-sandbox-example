@@ -59,7 +59,7 @@ When the gateway reaches PostgreSQL through pgpool-II (a leader and followers, r
 The panel appears only when these variables are set and pgpool has a replica (more than one backend), so the sandbox behaves as before on an add-on or on a single node:
 
 - `CLUSTER_PGPOOL_URL`: a PostgreSQL URL to pgpool, used for `SHOW pool_nodes` (e.g. `postgres://postgres@127.0.0.1:9999/postgres`)
-- `CLUSTER_PGPOOL_LOG`: optional, path of the pgpool log with `log_per_node_statement = on`, tailed for the routing feed
+- `CLUSTER_PGPOOL_LOG`: optional, the pgpool log with `log_per_node_statement = on`, for the routing feed: a file path, tailed, or `tcp://host:port` when pgpool runs in another container and streams its log lines over TCP (e.g. `socat TCP-LISTEN:9100,fork SYSTEM:'tail -n0 -F pgpool.log'`)
 
 Statements are attributed to a feature by time window: with several visitors at once, their statements can mix.
 
