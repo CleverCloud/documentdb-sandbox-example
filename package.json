@@ -12,9 +12,9 @@
   },
   "license": "MIT",
   "dependencies": {
-    "express": "^5.1.0",
+    "express": "^5.3.0",
     "json5": "^2.2.3",
-    "mongodb": "^7.0.0",
-    "pg": "^8.23.0"
+    "mongodb": "^7.10.0",
+    "pg": "^8.23.1"
   }
 }
