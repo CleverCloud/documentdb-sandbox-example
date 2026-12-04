@@ -1,7 +1,8 @@
 // Optional cluster view for a gateway running behind pgpool-II (leader/follower routing).
 // Configured by CLUSTER_PGPOOL_URL, and shown only while pgpool has a replica (more than
 // one backend); routing events come from the pgpool log (log_per_node_statement = on)
-// given by CLUSTER_PGPOOL_LOG.
+// given by CLUSTER_PGPOOL_LOG: a local file, or an http(s) URL when the gateway is deployed
+// apart and serves it.
 import fs from 'node:fs';
 
 const pgpoolUrl = process.env.CLUSTER_PGPOOL_URL;
@@ -54,12 +55,7 @@ const tailLog = () => {
       stream.on('data', (chunk) => {
         const lines = (partial + chunk).split('\n');
         partial = lines.pop();
-        for (const line of lines) {
-          const event = parse(line);
-          if (!event) continue;
-          events.push({ seq: ++seq, ...event });
-          if (events.length > MAX_EVENTS) events.shift();
-        }
+        lines.forEach(record);
       });
     });
   };
@@ -68,11 +64,50 @@ const tailLog = () => {
   setInterval(read, 100);
 };
 
+const record = (line) => {
+  const event = parse(line);
+  if (!event) return;
+  events.push({ seq: ++seq, ...event });
+  if (events.length > MAX_EVENTS) events.shift();
+};
+
+// Same log served over HTTP by a gateway deployed apart (a never-ending response, one line
+// per routed statement from the connection on). Credentials in the URL go to Basic auth,
+// since fetch refuses them in the URL itself. Reconnects when the stream ends.
+const streamLog = () => {
+  const url = new URL(logPath);
+  const headers = {};
+  if (url.username) {
+    const credentials = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
+    headers.authorization = `Basic ${Buffer.from(credentials).toString('base64')}`;
+    url.username = '';
+    url.password = '';
+  }
+  const connect = async () => {
+    try {
+      const response = await fetch(url, { headers });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const decoder = new TextDecoder();
+      let partial = '';
+      for await (const chunk of response.body) {
+        const lines = (partial + decoder.decode(chunk, { stream: true })).split('\n');
+        partial = lines.pop();
+        lines.forEach(record);
+      }
+    } catch (error) {
+      console.error('cluster view: routing feed unavailable', error.message);
+    }
+    setTimeout(connect, 2000);
+  };
+  connect();
+};
+
 export const init = async () => {
   if (!configured) return;
   const { default: pg } = await import('pg');
   pool = new pg.Pool({ connectionString: pgpoolUrl, max: 2, application_name: 'sandbox-cluster-view' });
-  if (logPath) tailLog();
+  if (/^https?:\/\//.test(logPath ?? '')) streamLog();
+  else if (logPath) tailLog();
 };
 
 const nodes = async () => {
