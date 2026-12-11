@@ -1,6 +1,7 @@
 // Feature catalog: every entry runs against the visitor's sandbox database and reports
 // what the DocumentDB gateway answers. `known` documents the status observed on Clever Cloud
-// so the page can flag incompatibilities before a single test runs.
+// so the page can flag incompatibilities before a single test runs. Statuses follow DocumentDB 1.2
+// (v1.2-0); `since` marks the entries this release line added or changed.
 
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -15,6 +16,9 @@ const seedCities = async (db) => {
   ]);
   return cities;
 };
+
+// DocumentDB release the `known` statuses describe
+export const reference = '1.2';
 
 export const categories = ['Server', 'CRUD', 'Aggregation', 'Indexes', 'Transactions', 'Collections', 'Search', 'Administration'];
 
@@ -334,6 +338,31 @@ export const features = [
     },
   },
   {
+    id: 'dateTrunc',
+    category: 'Aggregation',
+    name: '$dateTrunc by day',
+    doc: 'https://www.mongodb.com/docs/manual/reference/operator/aggregation/dateTrunc/',
+    description: 'Group events by calendar day in a time zone',
+    known: 'supported',
+    since: '1.2',
+    note: 'Since DocumentDB 1.2, unit "day" keeps exact calendar days and time zone boundaries (PostgreSQL date_bin).',
+    run: async ({ db }) => {
+      const events = db.collection('events');
+      await events.deleteMany({});
+      await events.insertMany([
+        { at: new Date('2026-03-28T22:30:00Z'), kind: 'login' },
+        { at: new Date('2026-03-29T01:30:00Z'), kind: 'login' },
+        { at: new Date('2026-03-29T12:00:00Z'), kind: 'logout' },
+      ]);
+      return events
+        .aggregate([
+          { $group: { _id: { $dateTrunc: { date: '$at', unit: 'day', timezone: 'Europe/Paris' } }, events: { $sum: 1 } } },
+          { $sort: { _id: 1 } },
+        ])
+        .toArray();
+    },
+  },
+  {
     id: 'createIndex',
     category: 'Indexes',
     name: 'createIndex, listIndexes and dropIndex',
@@ -380,6 +409,26 @@ export const features = [
       await events.createIndex({ at: 1 }, { expireAfterSeconds: 60 });
       await events.insertOne({ at: new Date(), kind: 'ping' });
       return (await events.indexes()).filter((index) => index.expireAfterSeconds !== undefined);
+    },
+  },
+  {
+    id: 'collMod',
+    category: 'Indexes',
+    name: 'collMod: rename an index, convert it to TTL',
+    doc: 'https://www.mongodb.com/docs/manual/reference/command/collMod/',
+    description: 'Rename an existing index, then turn it into a TTL index without rebuilding it',
+    known: 'supported',
+    since: '1.1',
+    note: 'Index rename (newName, with name and keyPattern) arrived in DocumentDB 1.1, TTL conversion of an existing single-field index in 1.0.',
+    run: async ({ db }) => {
+      const events = db.collection('events');
+      await events.deleteMany({});
+      await events.dropIndexes();
+      await events.insertOne({ at: new Date(), kind: 'ping' });
+      await events.createIndex({ at: 1 }, { name: 'at_1' });
+      await db.command({ collMod: 'events', index: { name: 'at_1', keyPattern: { at: 1 }, newName: 'by_date' } });
+      await db.command({ collMod: 'events', index: { name: 'by_date', expireAfterSeconds: 3600 } });
+      return (await events.indexes()).map((index) => ({ name: index.name, key: index.key, expireAfterSeconds: index.expireAfterSeconds }));
     },
   },
   {
@@ -502,7 +551,7 @@ export const features = [
     doc: 'https://www.mongodb.com/docs/manual/core/capped-collections/',
     description: 'Fixed-size collection with insertion-order retention',
     known: 'unsupported',
-    note: 'The gateway answers "Capped collections not supported yet". Use a TTL index or a size-bound application logic instead.',
+    note: 'DocumentDB 1.2 still answers "Capped collections not supported yet", and rejects convertToCapped. Use a TTL index or a size-bound application logic instead.',
     run: async ({ db }) => {
       await db.collection('log').drop().catch(() => null);
       await db.createCollection('log', { capped: true, size: 4096 });
@@ -516,7 +565,7 @@ export const features = [
     doc: 'https://www.mongodb.com/docs/manual/reference/collation/',
     description: 'Locale-aware sorting and comparison',
     known: 'unsupported',
-    note: 'Collation isn\'t implemented on find. Sort in the application or normalise the field you compare.',
+    note: 'DocumentDB 1.2 implements collation on find, count, distinct, findAndModify, updates and $group, but behind documentdb_core.enableCollation, off by default. Until the add-on turns it on, sort in the application or normalise the field you compare.',
     run: async ({ db }) => {
       const cities = await seedCities(db);
       return cities.find({}).collation({ locale: 'fr', strength: 1 }).sort({ name: 1 }).project({ _id: 0, name: 1 }).toArray();
@@ -529,7 +578,7 @@ export const features = [
     doc: 'https://www.mongodb.com/docs/manual/changeStreams/',
     description: 'Subscribe to real-time changes with watch()',
     known: 'unsupported',
-    note: 'The gateway rejects the $changeStream stage. Poll the collection or publish events from your application instead.',
+    note: 'Still rejected in DocumentDB 1.2 ("Stage $changeStream is not supported yet"): the open source extension doesn\'t ship the change stream backend. Poll the collection or publish events from your application instead.',
     run: async ({ db }) => {
       const cities = await seedCities(db);
       const stream = cities.watch();
@@ -614,8 +663,9 @@ export const features = [
     name: 'explain',
     doc: 'https://www.mongodb.com/docs/manual/reference/command/explain/',
     description: 'Query plan of a filtered find',
-    known: 'unsupported',
-    note: 'explain returns an internal error on this version. Use EXPLAIN from the PostgreSQL side if you need a plan.',
+    known: 'supported',
+    since: '1.2',
+    note: 'The gateway answers explain for find, aggregate, count and distinct. The plan describes the PostgreSQL execution, not a MongoDB winningPlan: tools that parse stages such as IXSCAN won\'t recognise it.',
     run: async ({ db }) => {
       const cities = await seedCities(db);
       return cities.find({ country: 'FR' }).explain();
@@ -627,9 +677,13 @@ export const features = [
     name: 'serverStatus',
     doc: 'https://www.mongodb.com/docs/manual/reference/command/serverStatus/',
     description: 'Server metrics command used by monitoring tools',
-    known: 'unsupported',
-    note: 'Metrics come from the Clever Cloud add-on dashboard instead.',
-    run: async ({ db }) => db.command({ serverStatus: 1 }),
+    known: 'partial',
+    since: '1.2',
+    note: 'The gateway now builds a serverStatus document (connections, opcounters, uptime…) so monitoring tools and drivers stop failing, but several sections hold fixed values. Rely on the Clever Cloud add-on dashboard for real metrics.',
+    run: async ({ db }) => {
+      const status = await db.command({ serverStatus: 1 });
+      return { version: status.version, uptime: status.uptime, connections: status.connections, opcounters: status.opcounters, sections: Object.keys(status).sort() };
+    },
   },
   {
     id: 'dbStats',
@@ -646,14 +700,46 @@ export const features = [
     },
   },
   {
+    id: 'connectionStatus',
+    category: 'Administration',
+    name: 'connectionStatus',
+    doc: 'https://www.mongodb.com/docs/manual/reference/command/connectionStatus/',
+    description: 'Authenticated user and its roles',
+    known: 'supported',
+    since: '1.1',
+    run: async ({ db }) => (await db.command({ connectionStatus: 1 })).authInfo,
+  },
+  {
+    id: 'compact',
+    category: 'Administration',
+    name: 'compact',
+    doc: 'https://www.mongodb.com/docs/manual/reference/command/compact/',
+    description: 'Reclaim the space left by deleted documents',
+    known: 'supported',
+    since: '1.0',
+    note: 'Runs a PostgreSQL VACUUM on the collection. Since DocumentDB 1.0, bytesFreed is the measured reduction of the on-disk size.',
+    run: async ({ db }) => {
+      const cities = await seedCities(db);
+      await cities.deleteMany({ country: 'FR' });
+      return db.command({ compact: 'cities' });
+    },
+  },
+  {
     id: 'createUser',
     category: 'Administration',
     name: 'createUser',
     doc: 'https://www.mongodb.com/docs/manual/reference/command/createUser/',
     description: 'Create an additional database user',
     known: 'unsupported',
-    note: 'The add-on comes with a single user managed by Clever Cloud. Ask support for additional access needs.',
-    run: async ({ client }) => client.db('admin').command({ createUser: 'sandbox_reader', pwd: 'not-allowed', roles: [{ role: 'readAnyDatabase', db: 'admin' }] }),
+    note: 'DocumentDB 1.2 implements native users (createUser, updateUser, dropUser, usersInfo) with the readAnyDatabase, readWriteAnyDatabase and clusterAdmin roles, but only when native authentication and user management are enabled and the caller is an administrative user. The add-on comes with a single user managed by Clever Cloud: ask support for additional access needs.',
+    run: async ({ db, client }) => {
+      // A unique name per sandbox, dropped right away if the gateway accepts the command
+      const user = `reader_${db.databaseName.replace(/^sandbox_/, '')}`;
+      const admin = client.db('admin');
+      await admin.command({ createUser: user, pwd: crypto.randomUUID(), roles: [{ role: 'readAnyDatabase', db: 'admin' }] });
+      await admin.command({ dropUser: user });
+      return { created: user, dropped: true };
+    },
   },
   {
     id: 'replSet',
@@ -662,7 +748,7 @@ export const features = [
     doc: 'https://www.mongodb.com/docs/manual/reference/command/replSetGetStatus/',
     description: 'Replica set status: the endpoint is a single node',
     known: 'unsupported',
-    note: 'There is no replica set or sharding: the endpoint runs on one dedicated PostgreSQL server. Don\'t set replicaSet in your connection string.',
+    note: 'Still a CommandNotSupported in DocumentDB 1.2. There is no replica set or sharding: the endpoint runs on one dedicated PostgreSQL server. Don\'t set replicaSet in your connection string.',
     run: async ({ client }) => client.db('admin').command({ replSetGetStatus: 1 }),
   },
 ];

@@ -5,6 +5,7 @@ An interactive playground for the DocumentDB option of Clever Cloud PostgreSQL a
 Every visitor gets a private sandbox database, named after a cookie. The page offers:
 
 - **A feature catalog**: CRUD, aggregation stages, indexes, transactions, collection options, search and administration commands. Each entry runs live, displays the result or the error, and carries the status observed on Clever Cloud with a note on known incompatibilities and workarounds
+- **Known statuses for DocumentDB 1.2**: the catalog describes the `v1.2-0` release. Entries added or changed since 1.0 carry a *new in 1.x* badge, and the header flags an endpoint that reports another engine version
 - **Free queries**: a console accepting mongosh-like statements such as `db.cities.find({ population: { $gt: 100000 } }).sort({ population: -1 }).limit(3)` or `db.runCommand({ listCommands: 1 })`, with `ObjectId()`, `ISODate()` and regex literals
 - **Reset my environment**: drops the sandbox database. Sandboxes unused for 24 hours are dropped automatically
 

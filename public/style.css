@@ -48,8 +48,13 @@ kbd { font: inherit; font-size: 0.75em; padding: 0 0.3em; border: 1px solid rgb(
 .feature .title { font-weight: 600; }
 .feature .title a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--muted); }
 .feature .desc { color: var(--muted); font-size: 0.9rem; }
-.feature .note { font-size: 0.85rem; color: var(--warn); margin-top: 0.25rem; }
+.feature .note { font-size: 0.85rem; color: var(--muted); margin-top: 0.25rem; }
+.feature .note.warn { color: var(--warn); }
 .feature .note.ko { color: var(--ko); }
+.since { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 600; white-space: nowrap; color: var(--ink); border: 1px dashed var(--line); vertical-align: middle; }
+.reference { color: var(--muted); font-size: 0.8rem; }
+.info dd.mismatch { color: var(--warn); }
+.info dd.mismatch::after { content: ' ≠ catalog'; font-size: 0.75em; }
 .feature .result { grid-column: 1 / -1; }
 
 .chip { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; white-space: nowrap; min-width: 6.5rem; text-align: center; }

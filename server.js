@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { GridFSBucket, MongoClient } from 'mongodb';
 import * as cluster from './cluster.js';
-import { categories, features, runFeature } from './features.js';
+import { categories, features, reference, runFeature } from './features.js';
 import { runStatement, serialize } from './query.js';
 
 const uri = process.env.DOCUMENTDB_ADDON_URI;
@@ -60,6 +60,7 @@ app.get('/api/info', async (req, res) => {
 
 app.get('/api/features', (req, res) => {
   json(res, {
+    reference,
     categories,
     features: features.map(({ run, ...feature }) => feature),
   });

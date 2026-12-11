@@ -61,6 +61,8 @@
           <span class="chip partial">partial</span>
           <span class="chip unsupported">unsupported</span>
           <span class="chip untested">not run yet</span>
+          <span class="since">new in 1.x</span>
+          <span class="reference" id="reference"></span>
           <span class="summary" id="summary"></span>
         </p>
       </div>
@@ -81,6 +83,7 @@
             <button type="button" class="example">db.cities.aggregate([{ $group: { _id: '$country', total: { $sum: '$population' } } }])</button>
             <button type="button" class="example">db.cities.insertOne({ name: 'Bordeaux', country: 'FR', population: 260000 })</button>
             <button type="button" class="example">db.runCommand({ listCommands: 1 })</button>
+            <button type="button" class="example">db.runCommand({ explain: { find: 'cities', filter: { country: 'FR' } } })</button>
             <button type="button" class="example">db.cities.watch()</button>
           </div>
           <button type="submit">Run <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button>

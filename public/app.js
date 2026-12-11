@@ -16,6 +16,7 @@ const api = async (path, options = {}) => {
 
 const pretty = (value) => JSON.stringify(value, null, 2);
 const status = { known: {}, live: {} };
+const catalogInfo = { reference: null };
 
 const setChip = (id, state, label) => {
   const chip = document.querySelector(`[data-feature="${id}"] .chip`);
@@ -221,13 +222,20 @@ const renderCatalog = ({ categories, features }) => {
         link.rel = 'noopener';
         link.textContent = feature.name;
         heading.append(link);
+        if (feature.since) {
+          const since = document.createElement('span');
+          since.className = 'since';
+          since.textContent = `new in ${feature.since}`;
+          since.title = `Added or changed in DocumentDB ${feature.since}`;
+          heading.append(' ', since);
+        }
         const desc = document.createElement('div');
         desc.className = 'desc';
         desc.textContent = feature.description;
         text.append(heading, desc);
         if (feature.note) {
           const note = document.createElement('div');
-          note.className = `note ${feature.known === 'unsupported' ? 'ko' : ''}`;
+          note.className = `note ${feature.known === 'unsupported' ? 'ko' : feature.known === 'partial' ? 'warn' : ''}`;
           note.textContent = feature.note;
           text.append(note);
         }
@@ -253,7 +261,13 @@ const refreshInfo = async () => {
   const info = await api('/api/info');
   document.getElementById('database').textContent = info.database;
   document.getElementById('server').textContent = `MongoDB ${info.serverVersion} · wire ${info.wireVersion}`;
-  document.getElementById('engine').textContent = `DocumentDB ${info.engine ?? '?'}`;
+  const engine = document.getElementById('engine');
+  engine.textContent = `DocumentDB ${info.engine ?? '?'}`;
+  // The known statuses describe one release: flag an endpoint running another one
+  const reference = catalogInfo.reference;
+  const matches = !reference || !info.engine || info.engine === reference || info.engine.startsWith(`${reference}-`) || info.engine.startsWith(`${reference}.`);
+  engine.classList.toggle('mismatch', !matches);
+  engine.title = matches ? '' : `Known statuses describe DocumentDB ${reference}: run the features to see what this endpoint answers`;
 };
 
 runAllButton.addEventListener('click', async () => {
@@ -305,6 +319,10 @@ for (const example of document.querySelectorAll('.example')) {
   example.addEventListener('click', () => { statementInput.value = example.textContent; statementInput.focus(); });
 }
 
-api('/api/features').then(renderCatalog);
-refreshInfo();
+api('/api/features').then((data) => {
+  catalogInfo.reference = data.reference;
+  document.getElementById('reference').textContent = data.reference ? `known statuses: DocumentDB ${data.reference}` : '';
+  renderCatalog(data);
+  return refreshInfo();
+});
 pollCluster();
